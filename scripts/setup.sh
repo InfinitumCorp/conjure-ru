@@ -10,6 +10,9 @@ MYIP=51.250.92.75
 NODE_VERSION=v24.11.0
 log() { echo "[conjure] $*"; }
 TMP=$(mktemp -d)
+# inf512-v1 at-rest encryption helpers (secrets file is sealed; see scripts/inf512.sh).
+# shellcheck source=inf512.sh
+. "$(cd "$(dirname "$0")" && pwd)/inf512.sh"
 
 sudo DEBIAN_FRONTEND=noninteractive apt-get -qq update >/dev/null
 sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y nginx certbot xz-utils >/dev/null
@@ -39,14 +42,24 @@ if ! sudo test -f "$REL/src/server.js"; then
   sudo chown -R root:root "$REL"; sudo chmod -R a+rX "$REL"
 fi
 sudo ln -sfn "$REL" /opt/conjure/current
+# Unlock helper for the boot-time ExecStartPre above (reads INF512_ENV_IN, writes INF512_ENV_OUT).
+sudo install -m 0755 "$(cd "$(dirname "$0")" && pwd)/inf512-unlock.mjs" /opt/conjure/inf512-unlock.mjs
 log "code $SHA"
 
-# Secrets: root-only, created once. The access token turns sign-in on (fail closed until CID_OWNERS is set).
-if ! sudo test -f /etc/conjure/env; then
+# Secrets: root-only, sealed at rest with inf512-v1 (scripts/inf512.sh) so the access token and any
+# model key are not plaintext on disk. Set INF512_MASTER_KEY (64 bytes hex/base64) to bring your own
+# master key; otherwise one is generated to /etc/conjure/master-key on first run and reused after.
+#
+# Flow: stage the persisted file as PLAINTEXT into work copies, edit those below (set_env/unset_env,
+# guards), then install the result sealed. A pre-inf512 plaintext file migrates by the same path.
+ENV_WORK=$(mktemp); ENV_EXISTS=$(mktemp); ENV_GUARD=$(mktemp)
+trap 'rm -f "$ENV_WORK" "$ENV_EXISTS" "$ENV_GUARD"' EXIT
+inf512_stage_env "$ENV_WORK" "$ENV_EXISTS" || { echo "[conjure] could not read the secrets file" >&2; exit 1; }
+
+if ! grep -q . "$ENV_EXISTS"; then
   TOKEN=$(openssl rand -hex 32)
-  sudo install -m 0600 /dev/null /etc/conjure/env
-  sudo tee /etc/conjure/env >/dev/null <<EOF
-# Conjure Russia. Root-only (600). Never commit or print.
+  cat >"$ENV_WORK" <<EOF
+# Conjure Russia. Root-only (600), sealed at rest. Never commit or print.
 CONJURE_ACCESS_TOKEN=$TOKEN
 CONJURE_PUBLIC_URL=https://$APP
 # Owner: your Cumulus ID (cid_...). Until this is set nobody can sign in.
@@ -74,20 +87,18 @@ YANDEX_URL=https://ai.api.cloud.yandex.net/v1
 # Qwen3.6 35B (Apache 2.0, 256k context): AI Studio's current open-weight model. gpt-oss was
 # withdrawn on 2026-10-30. List what the folder can use with GET $YANDEX_URL/models.
 YANDEX_MODEL=${CONJURE_LLM_MODEL:-gpt://$YANDEX_FOLDER/qwen3.6-35b-a3b}
-set_env() { # name value: replace or append one line in /etc/conjure/env
-  local tmp
-  tmp=$(sudo mktemp)
-  sudo grep -v "^$1=" /etc/conjure/env | sudo tee "$tmp" >/dev/null || true
-  printf '%s=%s\n' "$1" "$2" | sudo tee -a "$tmp" >/dev/null
-  sudo install -m 0600 "$tmp" /etc/conjure/env
-  sudo rm -f "$tmp"
+set_env() { # name value: replace or append one line in the staged plaintext copy
+  local out
+  out=$(mktemp)
+  grep -v "^$1=" "$ENV_WORK" >"$out" || true
+  printf '%s=%s\n' "$1" "$2" >>"$out"
+  mv "$out" "$ENV_WORK"
 }
-unset_env() { # name: remove a line from /etc/conjure/env
-  local tmp
-  tmp=$(sudo mktemp)
-  sudo grep -v "^$1=" /etc/conjure/env | sudo tee "$tmp" >/dev/null || true
-  sudo install -m 0600 "$tmp" /etc/conjure/env
-  sudo rm -f "$tmp"
+unset_env() { # name: remove a line from the staged plaintext copy
+  local out
+  out=$(mktemp)
+  grep -v "^$1=" "$ENV_WORK" >"$out" || true
+  mv "$out" "$ENV_WORK"
 }
 # Preferred: no key at all. With a service account attached to this VM (conjure-models, role
 # ai.languageModels.user), Conjure signs each call with the VM's own short-lived IAM token:
@@ -121,7 +132,9 @@ unset_env CONJURE_LLM_ACCESS_ID
 unset_env CONJURE_LLM_ACCESS_SECRET
 
 # Guards: this server must never talk to Claude or send prompts to a model outside Russia.
-if sudo grep -q '^ANTHROPIC_API_KEY=' /etc/conjure/env; then
+# They run against the staged plaintext copy and block BEFORE anything is installed over
+# /etc/conjure/env, so a bad run cannot leave a half-edited secrets file behind.
+if grep -q '^ANTHROPIC_API_KEY=' "$ENV_WORK"; then
   echo "[conjure] ANTHROPIC_API_KEY must never be set on the Russia server; remove it from /etc/conjure/env" >&2
   exit 1
 fi
@@ -134,7 +147,7 @@ russian_host() { # URL: Yandex Cloud or this machine
   esac
 }
 for var in CONJURE_LLM_URL CONJURE_OPEN_WEIGHTS_URL; do
-  urls=$(sudo grep "^$var=" /etc/conjure/env | cut -d= -f2- || true)
+  urls=$(grep "^$var=" "$ENV_WORK" | cut -d= -f2- || true)
   for u in ${urls//,/ }; do
     if ! russian_host "$u"; then
       echo "[conjure] $var points outside Russia ($u); Conjure Russia keeps every model call in Russia" >&2
@@ -142,6 +155,14 @@ for var in CONJURE_LLM_URL CONJURE_OPEN_WEIGHTS_URL; do
     fi
   done
 done
+
+# Install: seal the finished plaintext staging copy (fresh salt+nonce every run) as
+# /etc/conjure/env. Existing CID_OWNERS etc. survive unchanged; a legacy plaintext file migrates here.
+if ! inf512_install_env "$ENV_WORK"; then
+  echo "[conjure] sealing /etc/conjure/env failed; leaving the previous file untouched" >&2
+  exit 1
+fi
+log "secrets file sealed at rest (inf512-v1)"
 
 sudo tee /etc/systemd/system/conjure.service >/dev/null <<EOF
 [Unit]
@@ -153,7 +174,13 @@ Wants=network-online.target
 User=conjure
 Group=conjure
 WorkingDirectory=/opt/conjure/current
-EnvironmentFile=/etc/conjure/env
+# /etc/conjure/env is sealed at rest (inf512-v1); unlock it into tmpfs before the app starts.
+# The plaintext copy lives only in /run/conjure (RuntimeDirectory), gone on reboot.
+RuntimeDirectory=conjure
+RuntimeDirectoryMode=0700
+ExecStartPre=/bin/sh -c 'INF512_MASTER_KEY_HEX=$$(cat /etc/conjure/master-key) INF512_ENV_IN=/etc/conjure/env INF512_ENV_OUT=/run/conjure/env /usr/local/bin/node /opt/conjure/inf512-unlock.mjs'
+ExecStartPre=/usr/bin/test -s /run/conjure/env
+EnvironmentFile=/run/conjure/env
 Environment=NODE_ENV=production HOST=127.0.0.1 PORT=4317 PREVIEW_PORT=4318
 Environment=CONJURE_OUT=/var/lib/conjure CONJURE_DATA=/var/lib/conjure-data PREVIEW_ORIGIN=https://$PREVIEW
 ExecStart=/usr/local/bin/node src/server.js
