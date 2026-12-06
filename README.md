@@ -44,7 +44,7 @@ Wait until the server runs real models; without one it refuses forecasts (Conjur
 - `scripts/setup.sh`: Node (checksum-verified), the pinned Conjure release in `/opt/conjure/releases/<sha>`, the sandboxed `conjure` systemd service, nginx and TLS. Re-runnable.
 - `scripts/check.sh`: outside checks; also runs from the `check` workflow on demand.
 - `front/`: the global hostname's forwarding Worker.
-- `third_party/inf512-v1/` + `scripts/secrets.ts` + `scripts/seal-env.sh`: inf512-v1 (512-bit key material) sealing for secrets-file archives and backups; see [SECURITY-ENCRYPTION.md](SECURITY-ENCRYPTION.md).
+- `third_party/inf512-v1/` + `scripts/inf512*.sh|mjs` + `scripts/secrets.ts` + `scripts/seal-env.sh`: inf512-v1 (512-bit key material) at-rest sealing for `/etc/conjure/env` and for secrets-file archives/backups; see [SECURITY-ENCRYPTION.md](SECURITY-ENCRYPTION.md).
 
 ## Deploy or upgrade
 
