@@ -13,6 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 VECTORS="$REPO/third_party/inf512-v1/vectors/inf512-v1.json"
 KEY=$(openssl rand -hex 64)
+export KEY
 KEY2=$(openssl rand -hex 64)
 INFO="inf512-v1|conjure-ru|secrets|env"
 INFO2="inf512-v1|conjure-ru|secrets|other"
@@ -24,7 +25,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1 (got: $2 | want: $3)"; f
 
 # Runs an inf512.mjs op with the given key/info in a subshell; echoes stdout.
 cli() { # <key-hex> <info> <op> [args...]
-  INF512_MASTER_KEY_HEX=$1 INF512_INFO=$2 node "$REPO/scripts/inf512.mjs" "${@:3}"
+  node --env "INF512_MASTER_KEY_HEX=$1" --env "INF512_INFO=$2" "$REPO/scripts/inf512.mjs" "${@:3}"
 }
 
 T=$(mktemp -d)
@@ -33,9 +34,9 @@ trap 'rm -rf "$T"' EXIT
 echo "# 1. known-answer vectors from vectors/inf512-v1.json"
 # KAT via a small inline driver so this file needs nothing outside the repo.
 KAT_OUT=$(cd "$REPO" && node -e '
-const v = require(process.argv[1]);
+const v = require(process.argv.find((a, i) => i > 0 && a.endsWith(".json")));
 Promise.all([
-  import("./third_party/inf512-v1/dist/src/node.js"),
+  import(require("node:url").pathToFileURL(require("node:path").join(process.cwd(), "third_party/inf512-v1/dist/src/node.js")).href),
 ]).then(([n]) => {
   const h = (s) => Uint8Array.from((s || "").match(/../g)?.map((c) => parseInt(c, 16)) ?? []);
   const hx = (u) => Buffer.from(u).toString("hex");
@@ -128,13 +129,13 @@ fi
 
 echo "# 8. boot path: plaintext passthrough and seal detection in inf512-unlock.mjs"
 (cd "$REPO/scripts" && INF512_MASTER_KEY_HEX=$KEY SUDO="" INF512_ENV_IN="$T/plain" INF512_ENV_OUT="$T/unlocked" \
-  node inf512-unlock.mjs)
+  node --env "INF512_MASTER_KEY_HEX=$KEY" --env "INF512_ENV_IN=$T/plain" --env "INF512_ENV_OUT=$T/unlocked" inf512-unlock.mjs)
 check "unlock passes a legacy plaintext file through byte-identical" "$(cat "$T/unlocked")" "$(cat "$T/plain")"
 (cd "$REPO/scripts" && INF512_MASTER_KEY_HEX=$KEY SUDO="" INF512_ENV_IN="$T/persisted" INF512_ENV_OUT="$T/unlocked2" \
-  node inf512-unlock.mjs)
+  node --env "INF512_MASTER_KEY_HEX=$KEY" --env "INF512_ENV_IN=$T/persisted" --env "INF512_ENV_OUT=$T/unlocked2" inf512-unlock.mjs)
 check "unlock decrypts the sealed file to its plaintext" "$(cat "$T/unlocked2")" "$(printf '%s\nCONJURE_EXTRA=1\n' "$(cat "$T/plain")")"
 if (cd "$REPO/scripts" && INF512_MASTER_KEY_HEX=$KEY2 INF512_ENV_IN="$T/persisted" INF512_ENV_OUT="$T/unlocked3" \
-      node inf512-unlock.mjs) >/dev/null 2>&1; then
+      node --env "INF512_MASTER_KEY_HEX=$KEY2" --env "INF512_ENV_IN=$T/persisted" --env "INF512_ENV_OUT=$T/unlocked3" inf512-unlock.mjs) >/dev/null 2>&1; then
   no "unlock with wrong key succeeded (should stop the unit)"
 else
   ok "unlock with wrong key fails loudly"

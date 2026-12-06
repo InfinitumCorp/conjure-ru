@@ -9,8 +9,8 @@
 # produced by the vendored reference library in third_party/inf512-v1/ (see UPSTREAM.md; envelope
 # bytes are frozen and vectors there are the contract). This file only drives that library.
 #
-# What gets encrypted: /etc/conjure/env, which holds CONJURE_ACCESS_TOKEN, CID_OWNERS and — when a
-# model key was pasted — CONJURE_LLM_KEY. At rest it is an INF5 envelope; the conjure.service unit
+# What gets encrypted: /etc/conjure/env, which holds CONJURE_ACCESS_TOKEN, CID_OWNERS and вЂ” when a
+# model key was pasted вЂ” CONJURE_LLM_KEY. At rest it is an INF5 envelope; the conjure.service unit
 # decrypts it into /run/conjure (tmpfs, gone on reboot) before the app reads it.
 #
 # Master key: INF512_MASTER_KEY env (64 bytes hex or base64) or, failing that, the file
@@ -40,12 +40,12 @@ INF512_INFO=${INF512_INFO:-inf512-v1|conjure-ru|secrets|env}
 #   inf512_cli probe-file <f>        exit 0 if <f> has a valid INF5 header
 #   inf512_cli seal-file <in>        rewrite <in> in place as INF5 GCM
 #   inf512_cli open-to-stdout <f>    decrypt to stdout; plaintext input passes through unchanged
-# Needs MASTER_KEY_HEX (64 bytes hex); exit != 0 on auth failure/bad header — never silent.
+# Needs MASTER_KEY_HEX (64 bytes hex); exit != 0 on auth failure/bad header вЂ” never silent.
 inf512_cli() {
   local op=$1
   shift
-  INF512_OP=$op INF512_MASTER_KEY_HEX=$MASTER_KEY_HEX INF512_INFO=$INF512_INFO \
-    "$INF512_NODE" "$INF512_REPO/scripts/inf512.mjs" "$@"
+  INF512_OP=$op INF512_INFO=$INF512_INFO \
+    "$INF512_NODE" --env "INF512_MASTER_KEY_HEX=$MASTER_KEY_HEX" "$INF512_REPO/scripts/inf512.mjs" "$op" "$@"
 }
 
 # Sets MASTER_KEY_HEX. Order: INF512_MASTER_KEY env, then $INF512_KEY_FILE, else generate it there.
@@ -119,3 +119,4 @@ inf512_read_env() {
   rm -f "$t"
   return $rc
 }
+
