@@ -1,0 +1,19 @@
+{
+	"compilerOptions": {
+		"target": "es2024",
+		"lib": ["es2024"],
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		// Node-side ops scripts: they get Node types, unlike the Worker front. The repo's only
+		// node_modules lives in front/, hence the explicit typeRoots.
+		"types": ["node"],
+		"typeRoots": ["../front/node_modules/@types"],
+		"strict": true,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true
+	},
+	"include": ["*.ts"]
+}
