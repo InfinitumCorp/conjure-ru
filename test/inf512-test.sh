@@ -58,7 +58,7 @@ check "KAT (gcm, xtsEnvelope, xtsRaw)" "$KAT_OUT" "KAT-PASS"
 
 echo "# 2. round-trip through the real call path (inf512.sh helpers)"
 printf '# env under test\nCONJURE_ACCESS_TOKEN=tok_abc123\nCID_OWNERS=cid_tester\n' >"$T/plain"
-WORK="$T/work" MARK="$T/mark"
+MARK="$T/mark"
 ( cd "$REPO" && INF512_ENV_FILE="$T/persisted" INF512_KEY_FILE="$T/master-key" MASTER_KEY_HEX=$KEY SUDO="" \
     bash -c '. scripts/inf512.sh
              inf512_install_env "'"$T/plain"'"' )
