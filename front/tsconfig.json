@@ -6,6 +6,8 @@
 		],
 		"module": "preserve",
 		"moduleResolution": "bundler",
+		// front/ runs in Workers (no Node types); the ops scripts in ../scripts are Node and get
+		// them via a separate config, see "scripts typecheck" below.
 		"types": [],
 		"strict": true,
 		"noEmit": true,
@@ -16,6 +18,7 @@
 	},
 	"include": [
 		"src",
+		"test",
 		"cloudflare.config.ts",
 		".cloudflare/types"
 	]
