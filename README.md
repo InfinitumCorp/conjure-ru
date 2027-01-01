@@ -30,7 +30,7 @@ Each product needs `CONJURE_URL` and its own product key. Issue the key in the d
 
 | Product | Folder | Key setting |
 |---|---|---|
-| :\ARCHITECT\ | `architect` | `CONJURE_PRODUCT_KEY` (default) |
+| /CNDCTR/ | `conductor` | `CONJURE_PRODUCT_KEY` (default) |
 | Cumulus://Mail | `cumulus-mail` | `CONJURE_PRODUCT_KEY` (default) |
 | +SPCTR | `infinitum-nexus/apps/spectre` | `CONJURE_PRODUCT_KEY` (default) |
 | FIRM Wallet | `infinitum-nexus/apps/firm-wallet` | `KEY_VAR=CONJURE_KEY` |
